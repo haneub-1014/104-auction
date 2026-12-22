@@ -70,10 +70,10 @@ main>p{color:#e5e8db}
 <section id=login hidden><h2>경매장 입장</h2><form id=join><label>방 코드<input id=room required inputmode=numeric pattern="[0-9]{6}" maxlength=6 placeholder="000000"></label><label>학번<input id=student required inputmode=numeric maxlength=16 pattern="[0-9]+" placeholder="학번"></label><label>닉네임<input id=nick required maxlength=12 placeholder="예) 반짝별"></label><button>입장하기 →</button></form><button id=teacher>선생님 로그인</button></section>
 <div id=result hidden></div>
 <div id=board hidden><article>태블릿으로 QR 스캔<img id=qr alt="학생 접속용 QR 코드"><p id=address style="overflow-wrap:anywhere"></p><p id=warn></p>방 코드<div id=digits></div><small>태블릿에서 스캔 후 방 코드를 입력하세요.</small></article>
-<article><div id=setup><label>오늘의 경매 상품<input id=gift value="우리 반 연말 선물" maxlength=50></label><details><summary id=rosterTitle></summary><textarea id=names rows=9></textarea><small>낙찰자만 자동 차감됩니다. 0점은 입찰할 수 없어요. 학번과 포인트 두 열을 복사해 붙여 넣으세요. 예) 101 25</small></details><button id=start>경매 열기</button><button id=clear>저장된 경매 자료 삭제</button></div>
+<article><div id=setup><label>경매 상품<input id=gift placeholder="상품명을 입력하세요" maxlength=50></label><details><summary id=rosterTitle></summary><textarea id=names rows=9></textarea><small>낙찰자만 자동 차감됩니다. 0점은 입찰할 수 없어요. 학번과 포인트 두 열을 복사해 붙여 넣으세요. 예) 101 25</small></details><button id=start>경매 열기</button><button id=clear>방 종료 및 명단·기록 삭제</button></div>
 <div id=live hidden><h2 id=title></h2><p id=stats></p><div id=progress><div id=bar></div></div><div id=dups></div><div id=list></div><small>초록색은 입찰 완료 · 학번당 한 건만 집계합니다.</small><button id=finish>마감하고 낙찰자 발표</button></div></article></div>
 <section id=play hidden><small id=who></small><h2 id=prize></h2><form id=offer><label id=range for=amount></label><input required id=amount type=number min=1 step=1 inputmode=numeric placeholder="입찰할 포인트"><button id=submitBid>비밀 입찰하기</button><p id=receipt></p><small>마감 전까지 변경할 수 있어요. 마지막 제출 금액만 반영됩니다.</small></form><p id=studentStats></p><button id=leave>이 기기에서 로그아웃</button></section>
-<button id=exit hidden>선생님 로그아웃</button></main>
+<section id=ledger hidden style="max-width:100%;text-align:left"><h2>상품별 낙찰 기록</h2><div id=entries></div></section><button id=exit hidden>선생님 로그아웃</button></main>
 <script>//---------------------------------------------------------------------
 //
 // QR Code Generator for JavaScript
@@ -2377,7 +2377,7 @@ const site='https://btdpbwwuobdhfbfrxxui.supabase.co',pub='sb_publishable_vAvK5n
 let baseline={},snapshot="";let key=sessionStorage.teacher||'',admin=!!key,pending=false
 el('teacher').onclick=()=>{const k=prompt('선생님 전용 키를 입력하세요.');if(k){key=k.trim();admin=true;call('state')}}
 el('exit').onclick=()=>{sessionStorage.removeItem('teacher');location.reload()}
-el('clear').onclick=()=>{if(confirm('저장된 명단과 결과를 삭제할까요?'))call('clear')}
+el('clear').onclick=()=>{if(confirm('방을 종료하고 모든 잔액과 낙찰 기록을 삭제할까요? 다음 상품만 진행하려면 취소하세요.'))call('clear')}
 const store='auction:'+location.pathname;let session=admin?{}:JSON.parse(localStorage.getItem(store)||'{}'),round=session.round||0,init=false,seq=0,latest=0
 function show(id,on){el(id).hidden=!on}
 function write(id,text){el(id).textContent=text}
@@ -2392,7 +2392,7 @@ async function call(action,data={}){
  const s=await res.json()
  if(id!==seq||(!admin&&!session.token&&action!=='join'))return
  if(!res.ok){
- if(action==='state'&&res.status===400){if(admin){admin=false;key='';sessionStorage.removeItem('teacher');show('board',false);show('exit',false)}logout()}
+ if(action==='state'&&res.status===400){if(admin){admin=false;key='';sessionStorage.removeItem('teacher');show('board',false);show('ledger',false);show('exit',false)}logout()}
  write('notice',s.message||'연결 설정을 확인하세요.');return
  }
  if(action!=='state'||el('notice').textContent.startsWith('연결'))write('notice','');round=s.round
@@ -2402,18 +2402,26 @@ async function call(action,data={}){
  if(admin){
  sessionStorage.teacher=key;show('exit',true);show('login',false);show('board',true);show('setup',!s.open);show('live',s.open)
  const names=Object.entries(s.roster).map(([id,p])=>id+' '+p).join('\n')
- if(!s.autoDebit){write('notice','Supabase에 자동 차감 SQL을 먼저 적용하세요.');el('start').disabled=el('finish').disabled=true;return}
+ if(!s.history){write('notice','Supabase에 연속 경매 SQL을 먼저 적용하세요.');el('start').disabled=el('finish').disabled=true;return}
  const stamp=JSON.stringify([s.round,s.open,s.roster])
  if(!init||stamp!==snapshot){
  snapshot=stamp;baseline=s.roster
+ if(!s.open)el('gift').value=''
+ show('ledger',s.history.length>0)
+ el('entries').replaceChildren()
+ s.history.forEach((v,i)=>{
+ const line=document.createElement('p')
+ line.textContent=(i+1)+'회 · '+v.item+'  —  '+(v.winner?v.id+' '+v.winner+' · '+v.price+'점 낙찰 · 당시 잔액 '+v.balance+'점':'유찰')
+ el('entries').prepend(line)
+ })
  init=true;el('names').value=names;el('names').oninput()
  const url=location.origin+location.pathname
  const qr=qrcode(0,'M');qr.addData(url);qr.make()
  el('qr').src=qr.createDataURL(6,24);write('address',url)
  }
- write('digits',s.open?s.code:'------')
+ write('digits',s.code||'------')
  write('title',s.item);write('stats',stats);el('bar').style.width=100*s.sent/s.count+'%'
- if(!!s.item&&!s.open)write('start','새 경매 열기')
+ write('start',s.item?'다음 상품 경매 열기':'경매 열기')
  if(s.open){
  const list=el('list')
  const signature=JSON.stringify([round,s.statuses])
@@ -2440,13 +2448,17 @@ async function call(action,data={}){
  }}}
  }else{
  if(action==='join'){session={name:data.name,code:data.code,token:s.token,round};localStorage.setItem(store,JSON.stringify(session))}
- show('login',false);show('play',true);show('offer',!!s.open)
+ show('login',false);show('play',true);show('offer',!!s.open&&s.limit>0)
+ if(session.round!==round){
+  session.round=round;localStorage.setItem(store,JSON.stringify(session))
+  el('amount').value='';write('notice','')
+ }
  if(s.waiting){
  write('who',session.name+' · '+s.nick);write('prize','선생님 승인 대기 중')
  write('studentStats','선생님께 확인 번호 '+s.check+' 를 보여주세요. 승인 후 기존 입찰이 복원됩니다.');return
  }
  write('who',session.name+' · '+s.nick+' · 보유 '+s.limit+'점');write('prize',s.item);write('range','1점부터 '+s.limit+'점까지 입력하세요')
- if(!el('amount').value&&s.bid)el('amount').value=s.bid;el('amount').max=s.limit;write('receipt',s.bid?'✓ '+s.bid+'점 제출 완료':'');write('submitBid',s.bid?'입찰 금액 변경':'비밀 입찰하기');write('studentStats',s.open?stats:s.winner===s.nick?'낙찰 금액 '+s.price+'점 차감 · 잔액 '+s.limit+'점':'경매 종료 · 차감 없음')
+ if(!el('amount').value&&s.bid)el('amount').value=s.bid;el('amount').max=s.limit;write('receipt',s.bid?'✓ '+s.bid+'점 제출 완료':'');write('submitBid',s.bid?'입찰 금액 변경':'비밀 입찰하기');write('studentStats',s.open?(s.limit?stats:'잔액이 0점이라 관전만 가능해요.'):s.winner===s.nick?'낙찰 금액 '+s.price+'점 차감 · 잔액 '+s.limit+'점':'경매 종료 · 차감 없음');if(!s.open)el('studentStats').append(' · 이 화면에서 다음 상품을 기다려 주세요.')
  }
  }catch(e){write('notice','연결을 확인해 주세요. 제출 완료 표시를 꼭 확인하세요.')}finally{if(id===seq)pending=false}
 }
