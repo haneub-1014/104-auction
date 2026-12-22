@@ -70,7 +70,7 @@ main>p{color:#e5e8db}
 <section id=login hidden><h2>경매장 입장</h2><form id=join><label>방 코드<input id=room required inputmode=numeric pattern="[0-9]{6}" maxlength=6 placeholder="000000"></label><label>학번<input id=student required inputmode=numeric maxlength=16 pattern="[0-9]+" placeholder="학번"></label><label>닉네임<input id=nick required maxlength=12 placeholder="예) 반짝별"></label><button>입장하기 →</button></form><button id=teacher>선생님 로그인</button></section>
 <div id=result hidden></div>
 <div id=board hidden><article>태블릿으로 QR 스캔<img id=qr alt="학생 접속용 QR 코드"><p id=address style="overflow-wrap:anywhere"></p><p id=warn></p>방 코드<div id=digits></div><small>태블릿에서 스캔 후 방 코드를 입력하세요.</small></article>
-<article><div id=setup><label>오늘의 경매 상품<input id=gift value="우리 반 연말 선물" maxlength=50></label><details><summary id=rosterTitle></summary><textarea id=names rows=9></textarea><small>학번과 포인트 두 열을 복사해 붙여 넣으세요. 예) 101 25</small></details><button id=start>경매 열기</button><button id=clear>저장된 경매 자료 삭제</button></div>
+<article><div id=setup><label>오늘의 경매 상품<input id=gift value="우리 반 연말 선물" maxlength=50></label><details><summary id=rosterTitle></summary><textarea id=names rows=9></textarea><small>낙찰자만 자동 차감됩니다. 0점은 입찰할 수 없어요. 학번과 포인트 두 열을 복사해 붙여 넣으세요. 예) 101 25</small></details><button id=start>경매 열기</button><button id=clear>저장된 경매 자료 삭제</button></div>
 <div id=live hidden><h2 id=title></h2><p id=stats></p><div id=progress><div id=bar></div></div><div id=dups></div><div id=list></div><small>초록색은 입찰 완료 · 학번당 한 건만 집계합니다.</small><button id=finish>마감하고 낙찰자 발표</button></div></article></div>
 <section id=play hidden><small id=who></small><h2 id=prize></h2><form id=offer><label id=range for=amount></label><input required id=amount type=number min=1 step=1 inputmode=numeric placeholder="입찰할 포인트"><button id=submitBid>비밀 입찰하기</button><p id=receipt></p><small>마감 전까지 변경할 수 있어요. 마지막 제출 금액만 반영됩니다.</small></form><p id=studentStats></p><button id=leave>이 기기에서 로그아웃</button></section>
 <button id=exit hidden>선생님 로그아웃</button></main>
@@ -2374,7 +2374,7 @@ var qrcode = function() {
 </script><script>
 const el=id=>document.getElementById(id)
 const site='https://btdpbwwuobdhfbfrxxui.supabase.co',pub='sb_publishable_vAvK5nr7ajrH2xcqgOdEsw_djMi_Tir'
-let key=sessionStorage.teacher||'',admin=!!key,pending=false
+let baseline={},snapshot="";let key=sessionStorage.teacher||'',admin=!!key,pending=false
 el('teacher').onclick=()=>{const k=prompt('선생님 전용 키를 입력하세요.');if(k){key=k.trim();admin=true;call('state')}}
 el('exit').onclick=()=>{sessionStorage.removeItem('teacher');location.reload()}
 el('clear').onclick=()=>{if(confirm('저장된 명단과 결과를 삭제할까요?'))call('clear')}
@@ -2388,7 +2388,7 @@ async function call(action,data={}){
  const id=++seq
  pending=true
  try{
- const res=await fetch(site+'/rest/v1/rpc/star_auction',{method:'POST',headers:{'Content-Type':'application/json',apikey:pub},body:JSON.stringify({q:{...session,key,round,action,...data}})})
+ const res=await fetch(site+'/rest/v1/rpc/star_auction',{method:'POST',headers:{'Content-Type':'application/json',apikey:pub},body:JSON.stringify({q:{...session,v2:true,key,round,action,...data}})})
  const s=await res.json()
  if(id!==seq||(!admin&&!session.token&&action!=='join'))return
  if(!res.ok){
@@ -2402,7 +2402,10 @@ async function call(action,data={}){
  if(admin){
  sessionStorage.teacher=key;show('exit',true);show('login',false);show('board',true);show('setup',!s.open);show('live',s.open)
  const names=Object.entries(s.roster).map(([id,p])=>id+' '+p).join('\n')
- if(!init||action==='clear'){
+ if(!s.autoDebit){write('notice','Supabase에 자동 차감 SQL을 먼저 적용하세요.');el('start').disabled=el('finish').disabled=true;return}
+ const stamp=JSON.stringify([s.round,s.open,s.roster])
+ if(!init||stamp!==snapshot){
+ snapshot=stamp;baseline=s.roster
  init=true;el('names').value=names;el('names').oninput()
  const url=location.origin+location.pathname
  const qr=qrcode(0,'M');qr.addData(url);qr.make()
@@ -2443,7 +2446,7 @@ async function call(action,data={}){
  write('studentStats','선생님께 확인 번호 '+s.check+' 를 보여주세요. 승인 후 기존 입찰이 복원됩니다.');return
  }
  write('who',session.name+' · '+s.nick+' · 보유 '+s.limit+'점');write('prize',s.item);write('range','1점부터 '+s.limit+'점까지 입력하세요')
- if(!el('amount').value&&s.bid)el('amount').value=s.bid;el('amount').max=s.limit;write('receipt',s.bid?'✓ '+s.bid+'점 제출 완료':'');write('submitBid',s.bid?'입찰 금액 변경':'비밀 입찰하기');write('studentStats',s.open?stats:'경매가 끝났어요.')
+ if(!el('amount').value&&s.bid)el('amount').value=s.bid;el('amount').max=s.limit;write('receipt',s.bid?'✓ '+s.bid+'점 제출 완료':'');write('submitBid',s.bid?'입찰 금액 변경':'비밀 입찰하기');write('studentStats',s.open?stats:s.winner===s.nick?'낙찰 금액 '+s.price+'점 차감 · 잔액 '+s.limit+'점':'경매 종료 · 차감 없음')
  }
  }catch(e){write('notice','연결을 확인해 주세요. 제출 완료 표시를 꼭 확인하세요.')}finally{if(id===seq)pending=false}
 }
@@ -2452,12 +2455,13 @@ el('start').onclick=()=>{
  const roster={}
  for(const line of el('names').value.trim().split(/\n+/)){
  const a=line.trim().split(/[\s,*]+/)
- if(a.length!==2||!/^\d{1,16}$/.test(a[0])||!/^\d{1,5}$/.test(a[1])||!Number(a[1])||roster[a[0]])return write('notice','학번 중복과 입력 형식을 확인하세요. 한 줄에 학번과 포인트를 입력하세요.')
+ if(a.length!==2||!/^\d{1,16}$/.test(a[0])||!/^\d{1,5}$/.test(a[1])||Object.hasOwn(roster,a[0]))return write('notice','학번 중복과 입력 형식을 확인하세요. 한 줄에 학번과 포인트를 입력하세요.')
  roster[a[0]]=Number(a[1])
  }
- call('start',{item:el('gift').value,roster})
+ if(Object.keys(baseline).length&&(Object.keys(baseline).some(id=>roster[id]!==baseline[id]))&&!confirm('기존 학번 또는 잔액을 수정했습니다. 변경한 명단으로 진행할까요?'))return
+ call('start',{item:el('gift').value,roster,baseline})
 }
-el('finish').onclick=()=>{if(confirm('지금 마감하고 결과를 공개할까요?'))call('close')}
+el('finish').onclick=()=>{if(confirm('마감하면 낙찰 금액이 낙찰자 잔액에서 한 번 차감됩니다. 마감할까요?'))call('close')}
 el('join').onsubmit=e=>{e.preventDefault();call('join',{name:el('student').value.trim(),nick:el('nick').value.trim(),code:el('room').value})}
 el('offer').onsubmit=e=>{e.preventDefault();call('bid',{bid:Number(el('amount').value)})}
 function refresh(){if(document.hidden)return;if(admin||session.token)call('state');else show('login',true)}
